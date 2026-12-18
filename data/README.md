@@ -1,17 +1,31 @@
 # Input data
 
-The repository distributes code and examples, without experimental data.
+This repository distributes code, scripts, and example notebooks without bundling experimental datasets.
 
-Each example loads two `.h5ad` files representing paired modalities. See
-`examples/README.md` for the filenames and dataset subdirectories. You can place
-the files here or set `SPABOUND_DATA_DIR` to another data directory.
+Place paired `.h5ad` files under `data/<dataset>/` (or set `SPABOUND_DATA_DIR` for notebooks, or pass `--file_fold` / `--rna_path` / `--mod2_path` to `main.py`):
 
-Both AnnData objects must contain the same spots, in the same order, and their
-spatial coordinates in `.obsm["spatial"]`. The examples prepare model features
-in `.obsm["feat"]`. RNA and ADT inputs should contain counts before the example
-normalization steps; the mouse example also prepares ATAC features by LSI.
+```text
+data/
+├── simulation/
+│   ├── adata_RNA.h5ad
+│   └── adata_ADT.h5ad
+├── hln_a1/
+│   ├── adata_RNA.h5ad
+│   └── adata_ADT.h5ad
+├── hln_d1/
+│   ├── adata_RNA.h5ad
+│   └── adata_ADT.h5ad
+├── mouse_brain_e18_5/
+│   ├── adata_RNA.h5ad
+│   └── adata_ATAC.h5ad
+├── mouse_embryo/
+│   ├── s1_adata_rna.h5ad
+│   └── s1_adata_atac.h5ad
+└── human_gbm/
+    ├── adata_RNA.h5ad
+    └── adata_ADT.h5ad
+```
 
-Reference annotations are optional for model fitting. Evaluation cells require
-the annotation column documented in the corresponding notebook.
+Both AnnData files in each pair must contain identical, unique spot IDs (`obs_names`) in the same order and finite 2D coordinates in `.obsm["spatial"]`. Reference annotations in `.obs` are optional for training and used only for metric evaluation.
 
-Data files are excluded by `.gitignore`.
+All data files under `data/` (except this `README.md`) are excluded by `.gitignore`.

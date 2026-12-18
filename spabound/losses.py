@@ -16,19 +16,26 @@ import numpy as np
 
 class EdgePreservingLoss(nn.Module):
     """
-    Edge-preserving smoothness loss using Total Variation / Charbonnier penalty.
+    Scale-invariant edge-preserving smoothness loss using Total Variation / Charbonnier penalty.
 
-    Penalizes small differences (smooth within regions) but preserves
-    large differences (boundaries).
+    Penalizes small latent differences along high-weight within-domain edges while
+    permitting sharp transitions across boundary-attenuated edges. When ``normalize=True``
+    (default in SpaBound), the weighted penalty is normalized by the sum of non-self
+    edge weights so the loss scale is invariant to spot count ``N`` and graph duplication.
     """
 
-    def __init__(self, loss_type='charbonnier', epsilon=0.001):
+    def __init__(self, loss_type='charbonnier', epsilon=0.001, normalize=True):
         super(EdgePreservingLoss, self).__init__()
         self.loss_type = loss_type
         self.epsilon = epsilon
+        self.normalize = normalize
+        self._edge_cache = {}
 
-    def forward(self, z, adj, edge_weights=None):
-        # Get edges from sparse adjacency
+    def _get_nonself_edges(self, adj):
+        key = (id(adj), adj.device, adj.is_sparse, adj.shape)
+        cached = self._edge_cache.get(key)
+        if cached is not None:
+            return cached
         if adj.is_sparse:
             adj_coal = adj.coalesce()
             edges = adj_coal.indices()
@@ -36,11 +43,15 @@ class EdgePreservingLoss(nn.Module):
         else:
             edges = torch.nonzero(adj, as_tuple=False).t()
             weights = adj[edges[0], edges[1]]
-
-        # Filter out self-loops
         mask = edges[0] != edges[1]
-        edges = edges[:, mask]
-        weights = weights[mask]
+        edges = edges[:, mask].detach()
+        weights = weights[mask].detach()
+        weight_sum = weights.sum().clamp_min(1e-8)
+        self._edge_cache[key] = (edges, weights, weight_sum)
+        return edges, weights, weight_sum
+
+    def forward(self, z, adj, edge_weights=None):
+        edges, weights, weight_sum = self._get_nonself_edges(adj)
 
         # Compute differences
         z_i = z[edges[0]]
@@ -65,12 +76,12 @@ class EdgePreservingLoss(nn.Module):
             raise ValueError(f"Unknown loss type: {self.loss_type}")
 
         # Weight by edge weights
-        if edge_weights is not None:
-            penalty = penalty * edge_weights
-        else:
-            penalty = penalty * weights
-
-        return penalty.sum()
+        active_weights = edge_weights if edge_weights is not None else weights
+        weighted_sum = (penalty * active_weights).sum()
+        if self.normalize:
+            denom = active_weights.sum().clamp_min(1e-8) if edge_weights is not None else weight_sum
+            return weighted_sum / denom
+        return weighted_sum
 class NBLoss(nn.Module):
     """
     Negative Binomial loss for count data.

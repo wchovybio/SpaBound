@@ -17,6 +17,7 @@ dist/
 data/*
 !data/README.md
 outputs/
+results/
 *.h5ad
 *.h5
 *.hdf5

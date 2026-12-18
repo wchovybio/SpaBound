@@ -24,7 +24,8 @@ def paired_data():
 
 
 @pytest.mark.parametrize('use_appnp', [True, False])
-def test_graph_training_and_export(paired_data, use_appnp):
+@pytest.mark.parametrize('use_sparse', [False, True])
+def test_graph_training_and_export(paired_data, use_appnp, use_sparse):
     torch.set_num_threads(1)
     first, second = paired_data
     graphs = construct_boundary_aware_graphs_v2(
@@ -47,10 +48,11 @@ def test_graph_training_and_export(paired_data, use_appnp):
     trainer = SpaBound(
         {'adata_omics1': first, 'adata_omics2': second, **graphs},
         device=torch.device('cpu'), random_seed=23,
-        epochs=2, dim_output=12, z_dim=8,
-        n_latent_shared=4, n_latent_private=2,
+        epochs=2, dim_output=12,
+        n_latent_shared=4,
         appnp_hidden=16, appnp_layers=2,
         use_appnp=use_appnp, use_edge_preserving_loss=True,
+        use_sparse=use_sparse,
     )
     output = trainer.train()
     embedding = output['SpaBound']
@@ -61,4 +63,4 @@ def test_graph_training_and_export(paired_data, use_appnp):
     assert trainer.get_model_info()['training_params']['epochs'] == 2
     np.testing.assert_array_equal(
         trainer.extract_latent_components(output)['combined_fusion'], embedding)
-    assert output['mmvae_mu1'].shape == (36, 8)
+    assert output['mmvae_mu1'].shape == (36, 4)

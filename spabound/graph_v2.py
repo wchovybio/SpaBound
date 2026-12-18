@@ -17,28 +17,44 @@ from sklearn.neighbors import NearestNeighbors
 from sklearn.preprocessing import StandardScaler
 
 
-def compute_fused_features(features1, features2, verbose=False):
+def compute_fused_features(features1, features2, whiten=False, gradient_modality="fused", verbose=False):
     """
-    Compute fused features from both modalities.
+    Compute fused features from both modalities for continuous boundary gradient estimation.
 
     Parameters
     ----------
     features1, features2 : np.array
-        Features from two modalities
+        Preprocessed feature matrices from the two modalities.
+    whiten : bool, optional
+        If False (default, SpaBound), applies variance-preserving scalar scaling per
+        modality so low-variance trailing PCA/LSI components are not amplified.
+        If True, applies column-wise z-score standardization (StandardScaler).
+    gradient_modality : {'fused', 'omics1', 'omics2'}, optional
+        Which modality features to use when computing boundary gradients (default: 'fused').
 
     Returns
     -------
     feat_fused : np.array
-        Concatenated and scaled features
+        Scaled feature matrix used strictly for boundary gradient estimation.
     """
-    scaler1 = StandardScaler()
-    scaler2 = StandardScaler()
-    feat1_scaled = scaler1.fit_transform(features1)
-    feat2_scaled = scaler2.fit_transform(features2)
-    feat_fused = np.concatenate([feat1_scaled, feat2_scaled], axis=1)
+    if whiten:
+        feat1_scaled = StandardScaler().fit_transform(features1)
+        feat2_scaled = StandardScaler().fit_transform(features2)
+    else:
+        feat1_scaled = np.asarray(features1, dtype=np.float64) / (float(np.std(features1)) + 1e-8)
+        feat2_scaled = np.asarray(features2, dtype=np.float64) / (float(np.std(features2)) + 1e-8)
+
+    if gradient_modality == "omics1":
+        feat_fused = feat1_scaled
+    elif gradient_modality == "omics2":
+        feat_fused = feat2_scaled
+    elif gradient_modality == "fused":
+        feat_fused = np.concatenate([feat1_scaled, feat2_scaled], axis=1)
+    else:
+        raise ValueError(f"Unknown gradient_modality: {gradient_modality}")
 
     if verbose:
-        print(f"  Fused features: {features1.shape[1]} + {features2.shape[1]} = {feat_fused.shape[1]} dims")
+        print(f"  Gradient features ({gradient_modality}, whiten={whiten}): shape={feat_fused.shape}")
 
     return feat_fused
 
@@ -50,6 +66,7 @@ def construct_boundary_aware_spatial_graph_v2(
     n_neighbors=6,
     sigma_spatial=None,
     beta_spatial=1.0,
+    use_cosine_affinity=True,
     verbose=False
 ):
     """
@@ -140,7 +157,7 @@ def construct_boundary_aware_spatial_graph_v2(
         w_spatial = np.exp(-d_spatial**2 / (2 * sigma_spatial**2))
 
         # Feature similarity weight (cosine, normalized to [0, 1])
-        w_feature = (1 + cos_sim) / 2
+        w_feature = ((1 + cos_sim) / 2) if use_cosine_affinity else 1.0
 
         # Base weight
         w_base = w_spatial * w_feature
@@ -247,6 +264,7 @@ def construct_spatially_constrained_feature_graph_v2(
     n_feature_neighbors=10,
     beta_feature=1.0,
     spatial_radius=None,
+    use_cosine_affinity=True,
     verbose=False
 ):
     """
@@ -350,7 +368,7 @@ def construct_spatially_constrained_feature_graph_v2(
         g_hat = normalized_diffs[idx]
 
         # Base weight (cosine similarity, normalized to [0, 1])
-        w_base = (1 + cos_sim) / 2
+        w_base = ((1 + cos_sim) / 2) if use_cosine_affinity else 1.0
 
         # Continuous gradient penalty
         w_penalty = np.exp(-beta_feature * g_hat)
@@ -488,6 +506,10 @@ def construct_boundary_aware_graphs_v2(
     spatial_candidates_k=25,
     n_neighbors_feature=10,
     beta_feature=1.0,
+    # SpaBound gradient options
+    whiten=False,
+    gradient_modality="fused",
+    use_cosine_affinity=True,
     verbose=True
 ):
     """
@@ -545,7 +567,9 @@ def construct_boundary_aware_graphs_v2(
         print("Step 1: Compute Fused Features")
         print("-" * 70)
 
-    feat_fused = compute_fused_features(feat1, feat2, verbose=verbose)
+    feat_fused = compute_fused_features(
+        feat1, feat2, whiten=whiten, gradient_modality=gradient_modality, verbose=verbose
+    )
 
     # =========================================================================
     # Step 2: Construct Spatial Graphs
@@ -554,23 +578,26 @@ def construct_boundary_aware_graphs_v2(
         print("\n" + "-" * 70)
         print("Step 2: Spatial Graphs (Continuous Gradient Penalty)")
         print("-" * 70)
+        print("\nOmics 1 - Spatial graph:")
 
-    print("\nOmics 1 - Spatial graph:")
     adj_spatial_omics1, diag_spatial_omics1, grad_spatial_omics1 = construct_boundary_aware_spatial_graph_v2(
         coords1, feat1, feat_fused,
         n_neighbors=n_neighbors_spatial,
         sigma_spatial=sigma_spatial,
         beta_spatial=beta_spatial,
-        verbose=True
+        use_cosine_affinity=use_cosine_affinity,
+        verbose=verbose
     )
 
-    print("\nOmics 2 - Spatial graph:")
+    if verbose:
+        print("\nOmics 2 - Spatial graph:")
     adj_spatial_omics2, diag_spatial_omics2, grad_spatial_omics2 = construct_boundary_aware_spatial_graph_v2(
         coords2, feat2, feat_fused,
         n_neighbors=n_neighbors_spatial,
         sigma_spatial=sigma_spatial,
         beta_spatial=beta_spatial,
-        verbose=True
+        use_cosine_affinity=use_cosine_affinity,
+        verbose=verbose
     )
 
     # =========================================================================
@@ -580,79 +607,47 @@ def construct_boundary_aware_graphs_v2(
         print("\n" + "-" * 70)
         print("Step 3: Feature Graphs (Spatially-Constrained + Continuous Penalty)")
         print("-" * 70)
+        print("\nOmics 1 - Feature graph:")
 
-    print("\nOmics 1 - Feature graph:")
     adj_feature_omics1, diag_feature_omics1, grad_feature_omics1 = construct_spatially_constrained_feature_graph_v2(
         coords1, feat1, feat_fused,
         spatial_candidates_k=spatial_candidates_k,
         n_feature_neighbors=n_neighbors_feature,
         beta_feature=beta_feature,
-        verbose=True
+        use_cosine_affinity=use_cosine_affinity,
+        verbose=verbose
     )
 
-    print("\nOmics 2 - Feature graph:")
+    if verbose:
+        print("\nOmics 2 - Feature graph:")
     adj_feature_omics2, diag_feature_omics2, grad_feature_omics2 = construct_spatially_constrained_feature_graph_v2(
         coords2, feat2, feat_fused,
         spatial_candidates_k=spatial_candidates_k,
         n_feature_neighbors=n_neighbors_feature,
         beta_feature=beta_feature,
-        verbose=True
+        use_cosine_affinity=use_cosine_affinity,
+        verbose=verbose
     )
 
     # =========================================================================
     # Step 4: Summary Diagnostics
     # =========================================================================
-    print("\n" + "=" * 70)
-    print(" Continuous graph attenuation diagnostics ")
-    print("=" * 70)
-
-    print("\n[Diagnostic: High/low gradient weight ratio]")
-    #  Fix 7: More cautious interpretation
-    print("  (Smaller ratios indicate stronger attenuation of high-gradient edges; inspect alongside downstream results)")
-
     spatial_ratio_1 = diag_spatial_omics1['above_median_weight'] / (diag_spatial_omics1['below_median_weight'] + 1e-8)
     spatial_ratio_2 = diag_spatial_omics2['above_median_weight'] / (diag_spatial_omics2['below_median_weight'] + 1e-8)
     feature_ratio_1 = diag_feature_omics1['above_median_weight'] / (diag_feature_omics1['below_median_weight'] + 1e-8)
     feature_ratio_2 = diag_feature_omics2['above_median_weight'] / (diag_feature_omics2['below_median_weight'] + 1e-8)
-
-    print(f"  Spatial graph Omics1: {spatial_ratio_1:.4f}")
-    print(f"  Spatial graph Omics2: {spatial_ratio_2:.4f}")
-    print(f"  Feature graph Omics1: {feature_ratio_1:.4f}")
-    print(f"  Feature graph Omics2: {feature_ratio_2:.4f}")
-
     avg_ratio = (spatial_ratio_1 + spatial_ratio_2 + feature_ratio_1 + feature_ratio_2) / 4
-    print(f"\n    Mean high/low gradient weight ratio: {avg_ratio:.4f}")
 
-    #  Fix 7: More cautious interpretation without hard thresholds
-    if avg_ratio < 0.3:
-        print("   Strong attenuation of high-gradient edges")
-    elif avg_ratio < 0.5:
-        print("   High-gradient edges receive attenuated weights")
-    elif avg_ratio < 0.7:
-        print("   Moderate attenuation; inspect beta settings")
-    else:
-        print("   Weak attenuation; inspect beta_spatial and beta_feature")
-
-    print("\n[Edge counts]")  #  Fix 1: Accurate edge counts
-    print(f"  Spatial graph Omics1: {diag_spatial_omics1['n_edges_directed']} directed ({diag_spatial_omics1['n_edges_undirected']} undirected)")
-    print(f"  Spatial graph Omics2: {diag_spatial_omics2['n_edges_directed']} directed ({diag_spatial_omics2['n_edges_undirected']} undirected)")
-    print(f"  Feature graph Omics1: {diag_feature_omics1['n_edges_directed']} directed ({diag_feature_omics1['n_edges_undirected']} undirected)")
-    print(f"  Feature graph Omics2: {diag_feature_omics2['n_edges_directed']} directed ({diag_feature_omics2['n_edges_undirected']} undirected)")
-
-    print("\n[Weight reductions]")
-    print(f"  Spatial graph Omics1: {100*diag_spatial_omics1['weight_reduction_ratio']:.2f}%")
-    print(f"  Spatial graph Omics2: {100*diag_spatial_omics2['weight_reduction_ratio']:.2f}%")
-    print(f"  Feature graph Omics1: {100*diag_feature_omics1['weight_reduction_ratio']:.2f}%")
-    print(f"  Feature graph Omics2: {100*diag_feature_omics2['weight_reduction_ratio']:.2f}%")
-
-    #  Fix 6: Show very high gradient statistics
-    print("\n[Edges above 80th percentile]")
-    print(f"  Spatial graph Omics1: {100*diag_spatial_omics1['very_high_gradient_ratio']:.1f}%, weight={diag_spatial_omics1['very_high_grad_weight']:.4f}")
-    print(f"  Spatial graph Omics2: {100*diag_spatial_omics2['very_high_gradient_ratio']:.1f}%, weight={diag_spatial_omics2['very_high_grad_weight']:.4f}")
-    print(f"  Feature graph Omics1: {100*diag_feature_omics1['very_high_gradient_ratio']:.1f}%, weight={diag_feature_omics1['very_high_grad_weight']:.4f}")
-    print(f"  Feature graph Omics2: {100*diag_feature_omics2['very_high_gradient_ratio']:.1f}%, weight={diag_feature_omics2['very_high_grad_weight']:.4f}")
-
-    print("=" * 70)
+    if verbose:
+        print("\n" + "=" * 70)
+        print(" Continuous graph attenuation diagnostics ")
+        print("=" * 70)
+        print(f"  Spatial graph Omics1: {spatial_ratio_1:.4f}")
+        print(f"  Spatial graph Omics2: {spatial_ratio_2:.4f}")
+        print(f"  Feature graph Omics1: {feature_ratio_1:.4f}")
+        print(f"  Feature graph Omics2: {feature_ratio_2:.4f}")
+        print(f"  Mean high/low gradient weight ratio: {avg_ratio:.4f}")
+        print("=" * 70)
 
     # =========================================================================
     # Step 5: Convert to torch sparse tensors

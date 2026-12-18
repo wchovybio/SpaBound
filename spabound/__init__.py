@@ -1,9 +1,19 @@
-"""SpaBound: boundary-aware representation learning for aligned spatial omics."""
+"""SpaBound: boundary-aware graph variational learning for aligned spatial multi-omics."""
 
 from .trainer import SpaBound
-from .model import SpaBoundModel, SpaBoundPrivateReconModel
+from .model import (
+    AttentionLayer,
+    APPNPEncoder,
+    Decoder,
+    Encoder,
+    MMVAEFusionModule,
+    ScaleNormViewFusion,
+    SharedVariationalFusion,
+    SpaBoundModel,
+)
 from .graph import construct_boundary_aware_graphs
 from .graph_v2 import construct_boundary_aware_graphs_v2
+from .presets import PRESETS, get_preset
 from .preprocessing import (
     adjacent_matrix_preprocessing,
     clr_normalize_each_cell,
@@ -16,12 +26,20 @@ from .preprocessing import (
 from .utils import clustering, mclust_R, plot_weight_value, search_res
 from .losses import EdgePreservingLoss, KLAnnealer
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "SpaBound",
     "SpaBoundModel",
-    "SpaBoundPrivateReconModel",
+    "ScaleNormViewFusion",
+    "SharedVariationalFusion",
+    "AttentionLayer",
+    "MMVAEFusionModule",
+    "APPNPEncoder",
+    "Encoder",
+    "Decoder",
+    "PRESETS",
+    "get_preset",
     "construct_boundary_aware_graphs",
     "construct_boundary_aware_graphs_v2",
     "adjacent_matrix_preprocessing",

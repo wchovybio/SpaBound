@@ -8,6 +8,7 @@ EXAMPLES = Path(__file__).resolve().parents[1] / 'examples'
 
 @pytest.mark.parametrize('name', [
     'spabound_mouse_embryo.ipynb',
+    'spabound_mouse_brain_e18_5.ipynb',
     'spabound_hln_a1.ipynb',
     'spabound_hln_d1.ipynb',
 ])

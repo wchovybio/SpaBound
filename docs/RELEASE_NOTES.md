@@ -1,69 +1,18 @@
-# SpaBound 0.1.0
+# SpaBound 1.0.0 Release Notes
 
-Release preparation date: 2026-10-05.
+## Overview
 
-## Scope
+SpaBound 1.0.0 delivers the finalized, strictly permutation-equivariant, boundary-aware graph variational framework accompanying our *Briefings in Bioinformatics* manuscript, organized with both a one-command CLI workflow (`main.py`, `cal_metrics.py`, `run.sh`) and an installable Python package (`spabound`).
 
-This release organizes the supplied model implementation and three example
-workflows into a self-contained Python package. The core computational bodies,
-objectives, graph formulas, and constructor defaults are retained. The original
-experimental files are unchanged.
+## Key Architectural & Engineering Improvements
 
-The two HLN examples share the active D1 graph/training configuration. The A1
-source notebook had its graph and trainer constructors commented out; the
-published version restores an executable entry point with the shared settings.
-The mouse example preserves its active source configuration. Cluster counts
-remain 10 for A1, 11 for D1, and 14 for mouse embryo.
+- **Variance-preserving multimodal gradient attenuation (`whiten=False` default)**: Estimates continuous cross-boundary edge weights from variance-preserving scalar-scaled multimodal features rather than whitening low-variance PCA/LSI components.
+- **Strictly permutation-equivariant `ScaleNormViewFusion`**: Replaces spot-order-dependent attention with per-spot $L_2$ view normalization, view-level mean pooling softmax ($\alpha_s^{(m)} + \alpha_f^{(m)} = 1$), and learnable modality gain $\gamma^{(m)}$. Verified empirically to single-precision machine epsilon ($\le 4.8\times 10^{-7}$) across all five benchmarks.
+- **Clean shared variational consensus (`d_sh = 32`)**: Removes unused auxiliary/private latent branches (`d_pr = 0`), forming a clean averaged Gaussian consensus $Z_{\mathrm{shared}} = (z^{(1)} + z^{(2)}) / 2$ with symmetric spatial graph decoding and optional modality reconstruction balancing ($w_{\mathrm{rec},m}$).
+- **Scale-invariant Charbonnier edge regularization & sparse `torch.spmm` support**: Normalizes the boundary-weighted Charbonnier smoothness penalty by total non-self edge weight (invariant to spot count and disjoint graph duplication) and supports linear-memory sparse COO `torch.spmm` execution scaling to 30,000+ spots (`741 MiB`).
+- **Official sequencing-platform presets (`spabound/presets.py`)**: Consolidates all benchmark configurations into three clean platform presets (`default`, `visium_adt`, `misar_atac`) plus a zero-tuning `universal` preset.
+- **PRAGA-style CLI & automated test suite**: Adds `main.py`, `cal_metrics.py`, `run.sh`, `Pic/framework.png`, `examples/spabound_mouse_brain_e18_5.ipynb`, and `tests/test_invariance.py` + `tests/test_cli_metrics.py`.
 
-## Packaging and compatibility changes
+## Validation Summary
 
-- Public package, model/trainer classes, primary embedding key, and example names
-  use SpaBound. Refer to `MIGRATION.md` for the complete mapping.
-- Removed unused imports of a sibling `multimodalVAE` package and associated
-  `sys.path` manipulation.
-- Removed an invalid `weight_factors` metadata lookup from `get_model_info()`.
-- mclust uses an explicit R matrix and extracts the named `classification`
-  result; it no longer activates the deprecated global NumPy/R converter.
-- PCA helper imports sparse matrix types from SciPy's public namespace.
-- The violin plot helper no longer passes unsupported `show=False` to Seaborn.
-- Logs are in English. Graph-weight summaries describe numerical attenuation.
-- Notebooks separate inputs and outputs, validate spot order, expose seeds and
-  parameters, clear execution artifacts, and omit unrelated debug/replay cells.
-- Reference-label metrics use permutation-invariant comparisons directly;
-  predicted clusters are not relabeled using the reference annotations.
-
-## Retained behavior
-
-The trainer uses dense adjacency tensors. Its graph-related constructor options
-do not replace externally supplied graphs. The default private coordinates have
-KL regularization but are not used for private reconstruction. Optional
-private-reconstruction and earlier graph variants remain available, but the
-three examples use continuous V2 graphs and shared-only reconstruction.
-
-The examples have completed execution checks on their biological datasets,
-as documented below; they do not assert exact reproduction of every historical
-paper workflow. No experimental data, model checkpoints, private paths, or
-saved notebook outputs are included.
-
-## Validation scope
-
-Validation includes syntax checks, cleaned notebook structure, synthetic paired
-graph construction, and short CPU training with APPNP and GCN encoder options.
-The source distribution and wheel are checked for package completeness and
-standalone importability. These small tests remain separate from full example
-execution.
-
-On 2026-10-05, all three released examples additionally completed their full
-preprocessing, GPU training, mclust clustering, evaluation and plotting workflow.
-All spots were evaluated. One fixed-seed run per dataset produced ARI
-0.3707401885 (HLN A1), 0.3582863835 (HLN D1), and 0.4795129460 (mouse embryo).
-A1 and D1 used the same graph/training configuration; the example parameters
-and model implementation were unchanged during verification. There was no
-parameter search or score-based rerun.
-
-The runs used fresh count preprocessing, an RTX 4070 Ti SUPER, PyTorch 2.1.0
-with CUDA 12.1, R 4.4.1 and mclust 6.1.2. D1 matches the reported paper ARI to
-four decimal places, while the A1 and embryo results are higher. These are
-single-run execution results, not estimates of multi-seed uncertainty or
-cross-hardware reproducibility. See [REPRODUCTION.md](REPRODUCTION.md) for the
-complete metric table, environment and verification scope.
+All automated unit tests (`pytest tests -v`) pass on CPU without requiring external benchmark datasets or R, verifying dense/sparse permutation equivariance, two-copy graph-duplication invariance of forward outputs and $\mathcal{L}_{\mathrm{edge}}$, dense-vs-sparse numerical equivalence, clean notebook compilation, and end-to-end CLI training and metric evaluation. See [REPRODUCTION.md](REPRODUCTION.md) for five-seed benchmark results.

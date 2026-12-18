@@ -46,58 +46,94 @@ def mclust_R(adata, num_cluster, modelNames='EEE', used_obsm='emb_pca', random_s
     adata.obs['mclust'] = adata.obs['mclust'].astype('category')
     return adata
 
-def clustering(adata, n_clusters=7, key='emb', add_key='SpaBound', method='mclust', start=0.1, end=3.0, increment=0.01, use_pca=False, n_comps=20):
+def clustering(
+    adata,
+    n_clusters=7,
+    key='emb',
+    add_key='SpaBound',
+    method='mclust',
+    start=0.1,
+    end=3.0,
+    increment=0.01,
+    use_pca=False,
+    n_comps=20,
+    random_seed=2020,
+):
     """\
-    Spatial clustering based the latent representation.
+    Spatial clustering based on the learned latent representation.
 
     Parameters
     ----------
-    adata : anndata
-        AnnData object of scanpy package.
+    adata : anndata.AnnData
+        AnnData object containing the learned embedding in ``adata.obsm[key]``.
     n_clusters : int, optional
-        The number of clusters. The default is 7.
-    key : string, optional
-        The key of the input representation in adata.obsm. The default is 'emb'.
-    method : string, optional
-        The tool for clustering. Supported tools include 'mclust', 'leiden', and 'louvain'. The default is 'mclust'.
-    start : float
-        The start value for searching. The default is 0.1. Only works if the clustering method is 'leiden' or 'louvain'.
-    end : float
-        The end value for searching. The default is 3.0. Only works if the clustering method is 'leiden' or 'louvain'.
-    increment : float
-        The step size to increase. The default is 0.01. Only works if the clustering method is 'leiden' or 'louvain'.
+        Number of target clusters. The default is 7.
+    key : str, optional
+        Key of the input representation in ``adata.obsm``. The default is ``'emb'``.
+    add_key : str, optional
+        Column name under ``adata.obs`` to store cluster labels. The default is ``'SpaBound'``.
+    method : str, optional
+        Clustering backend: ``'mclust'``, ``'kmeans'``, ``'leiden'``, or ``'louvain'``.
+    start, end, increment : float
+        Resolution search range for ``'leiden'`` or ``'louvain'``.
     use_pca : bool, optional
-        Whether use pca for dimension reduction. The default is false.
-
-    Returns
-    -------
-    None.
-
+        Whether to apply PCA before clustering.
+    n_comps : int, optional
+        Number of PCA components when ``use_pca=True``.
+    random_seed : int, optional
+        Random seed for ``mclust`` or ``kmeans``. The default is 2020.
     """
-
+    rep_key = key
     if use_pca:
-       adata.obsm[key + '_pca'] = pca(adata, use_reps=key, n_comps=n_comps)
+        rep_key = key + '_pca'
+        eff_comps = min(int(n_comps), adata.obsm[key].shape[1], max(1, adata.n_obs - 1))
+        adata.obsm[rep_key] = pca(adata, use_reps=key, n_comps=eff_comps)
 
     if method == 'mclust':
-       if use_pca:
-          adata = mclust_R(adata, used_obsm=key + '_pca', num_cluster=n_clusters)
-       else:
-          adata = mclust_R(adata, used_obsm=key, num_cluster=n_clusters)
-       adata.obs[add_key] = adata.obs['mclust']
+        adata = mclust_R(
+            adata,
+            used_obsm=rep_key,
+            num_cluster=n_clusters,
+            random_seed=random_seed,
+        )
+        adata.obs[add_key] = adata.obs['mclust']
+    elif method == 'kmeans':
+        from sklearn.cluster import KMeans
+
+        X = np.asarray(adata.obsm[rep_key], dtype=np.float64)
+        X = np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
+        km = KMeans(n_clusters=n_clusters, n_init=20, random_state=random_seed)
+        labels = km.fit_predict(X) + 1
+        adata.obs['kmeans'] = pd.Categorical(labels.astype(int))
+        adata.obs[add_key] = adata.obs['kmeans']
     elif method == 'leiden':
-       if use_pca:
-          res = search_res(adata, n_clusters, use_rep=key + '_pca', method=method, start=start, end=end, increment=increment)
-       else:
-          res = search_res(adata, n_clusters, use_rep=key, method=method, start=start, end=end, increment=increment)
-       sc.tl.leiden(adata, random_state=0, resolution=res)
-       adata.obs[add_key] = adata.obs['leiden']
+        res = search_res(
+            adata,
+            n_clusters,
+            use_rep=rep_key,
+            method=method,
+            start=start,
+            end=end,
+            increment=increment,
+        )
+        sc.tl.leiden(adata, random_state=0, resolution=res)
+        adata.obs[add_key] = adata.obs['leiden']
     elif method == 'louvain':
-       if use_pca:
-          res = search_res(adata, n_clusters, use_rep=key + '_pca', method=method, start=start, end=end, increment=increment)
-       else:
-          res = search_res(adata, n_clusters, use_rep=key, method=method, start=start, end=end, increment=increment)
-       sc.tl.louvain(adata, random_state=0, resolution=res)
-       adata.obs[add_key] = adata.obs['louvain']
+        res = search_res(
+            adata,
+            n_clusters,
+            use_rep=rep_key,
+            method=method,
+            start=start,
+            end=end,
+            increment=increment,
+        )
+        sc.tl.louvain(adata, random_state=0, resolution=res)
+        adata.obs[add_key] = adata.obs['louvain']
+    else:
+        raise ValueError(
+            f"Unsupported clustering method '{method}'. Choose from 'mclust', 'kmeans', 'leiden', or 'louvain'."
+        )
 
 def search_res(adata, n_clusters, method='leiden', use_rep='emb', start=0.1, end=3.0, increment=0.01):
     '''\

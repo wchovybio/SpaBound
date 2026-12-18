@@ -1,81 +1,39 @@
-# Example execution results
+# SpaBound Benchmark Reproduction Guide
 
-Validation date: 2026-10-05. Each of the three released notebooks completed
-one full run from counts using the released model and its fixed example
-configuration. No parameter search or score-based reruns were performed during
-this verification.
+## Verified Five-Seed Benchmark Results
 
-## Observed results
+All benchmarks were evaluated under a unified protocol across five independent training seeds (`{2021, 2022, 2023, 2024, 2025}`), fresh nonnegative count preprocessing (`seed=42`), and unified `PCA20 + R mclust EEE (seed=2020)` clustering on an NVIDIA GeForce RTX 4070 Ti SUPER GPU (Python 3.11.3, PyTorch 2.1.0, CUDA 12.1, R 4.4.1, `mclust` 6.1.2).
 
-| Dataset | Spots evaluated | Epochs | ARI | NMI | AMI | Paper ARI |
-|---|---:|---:|---:|---:|---:|---:|
-| HLN A1 | 3,484 / 3,484 | 800 | 0.3707401885 | 0.4454659944 | 0.4413430385 | 0.3614 |
-| HLN D1 | 3,359 / 3,359 | 800 | 0.3582863835 | 0.3829390100 | 0.3774741816 | 0.3583 |
-| Mouse embryo | 2,186 / 2,186 | 300 | 0.4795129460 | 0.6155877536 | 0.6088221992 | 0.4651 |
+| Dataset | Preset | Spots | Domains | NMI (%) | AMI (%) | ARI (%) | FMI (%) | Compl. (%) | bARI | Leak. | Int. | Bal. |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Simulation (7 domains) | `default` | 1,296 | 7 | 99.18 ± 0.16 | 99.17 ± 0.17 | 99.42 ± 0.12 | 99.51 ± 0.10 | 99.13 ± 0.17 | — | — | — | — |
+| Human Lymph Node A1 | `visium_adt` | 3,484 | 10 | 39.59 ± 1.04 | 39.20 ± 1.04 | 27.53 ± 1.54 | 41.58 ± 1.49 | 35.93 ± 1.26 | 0.247 | 0.402 | 0.646 | 0.622 |
+| Human Lymph Node D1 | `visium_adt` | 3,359 | 11 | 36.27 ± 0.48 | 35.75 ± 0.49 | 23.24 ± 2.19 | 38.83 ± 2.20 | 32.20 ± 0.42 | 0.220 | 0.476 | 0.654 | 0.589 |
+| Mouse Brain E18.5 | `misar_atac` | 2,129 | 14 | 64.80 ± 0.50 | 64.15 ± 0.51 | 56.91 ± 2.42 | 63.48 ± 2.08 | 61.55 ± 0.75 | 0.250 | 0.442 | 0.854 | 0.706 |
+| Mouse Embryo E13.5 | `default` | 2,186 | 14 | 59.32 ± 1.03 | 58.61 ± 1.06 | 42.18 ± 2.14 | 48.69 ± 1.64 | 59.26 ± 0.60 | 0.281 | 0.425 | 0.835 | 0.705 |
+| **5-Dataset Mean** | — | — | — | **59.83** | **59.38** | **49.86** | **58.42** | **57.61** | — | — | — | — |
+| **4-Real-Tissue Mean** | — | — | — | **50.00** | **49.43** | **37.46** | **48.14** | **47.23** | **0.250** | **0.436** | **0.747** | **0.655** |
 
-D1 matches the paper ARI to four decimal places. A1 and mouse embryo have
-higher ARI in these runs. These results validate the released example
-configurations; they do not imply that every historical paper run used the
-same configuration or execution environment. In particular, the released HLN
-examples share the D1 configuration, including the completed A1 entry point
-described in the [release notes](RELEASE_NOTES.md).
+## Sparse `torch.spmm` Scalability & Runtime
 
-## Run protocol
+- **Mouse Embryo E13.5 (2,186 spots, end-to-end load -> cluster)**: dense `13.61 ± 0.21 s` (`215.8 MiB` peak GPU); sparse `17.66 ± 0.38 s` (`118.6 MiB` peak GPU), with numerically identical five-seed accuracy (`ARI 42.18 ± 2.15%`).
+- **Large-tissue scaling (`--use_sparse`, 100 epochs)**: `190 MiB` at 5,000 spots, `302 MiB` at 10,000 spots (`6.0x` lower than dense `1,819 MiB`), and `741 MiB` (`4.97 s`) at 30,000 spots.
+- **Human Glioblastoma Visium CytAssist FFPE (5,756 spots, `visium_adt`, `--use_sparse`, $K=12$)**: `2.69 s` graph construction + `6.89 s` training (`215.3 MiB` GPU), `PAS = 0.0914`, `Top-20 TF eta^2 = 0.619`.
 
-- One fresh process per dataset, with preprocessing seed 42, trainer seed 2022,
-  and mclust R seed 2020. The table contains individual runs, not seed averages.
-- All input `X` matrices were checked to be finite, nonnegative and
-  integer-valued. Fresh in-memory AnnData objects retained counts, spot/gene
-  metadata and spatial coordinates; cached embeddings and preprocessing
-  representations were discarded. RNA PCA and ATAC LSI were recomputed.
-- A1 and D1 used identical graph and training dictionaries with 800 epochs;
-  mouse embryo used its own released configuration with 300 epochs. See
-  [example settings](../examples/README.md#example-settings) for the parameters.
-  Target cluster counts were 10, 11 and 14, respectively.
-- The shared posterior-mean representation was row-normalized, reduced with
-  PCA20 and clustered using mclust. All paired spots were evaluated; predicted
-  labels were not aligned to the reference labels before calculating metrics.
-- Runtime adaptations were limited to input/output paths, the fresh count
-  objects, noninteractive figure capture and output H5AD compression. Model,
-  graph and training settings remained unchanged.
+## Reproducing via CLI
 
-All 10 code cells completed in each notebook. Source hashes confirmed that
-the executed model files matched the frozen release code. Training logs reached
-800/800, 800/800 and 300/300 epochs on CUDA. Metrics were independently
-recalculated from saved cluster labels and agreed with the recorded results
-within 1e-12; saved H5AD labels and embeddings were also cross-checked. Input
-file hashes were identical before and after execution.
+Place paired `.h5ad` datasets under `./data/<dataset>/` (see [`data/README.md`](../data/README.md)) and run:
 
-## Recorded environment
+```bash
+bash run.sh
+```
 
-| Component | Version or device |
-|---|---|
-| OS | Windows 10, build 26100 |
-| GPU | NVIDIA GeForce RTX 4070 Ti SUPER |
-| Python | 3.11.3 |
-| PyTorch / CUDA runtime | 2.1.0 / 12.1 |
-| NumPy / SciPy | 1.26.4 / 1.14.1 |
-| pandas / scikit-learn | 2.2.3 / 1.7.0 |
-| Scanpy / AnnData | 1.9.3 / 0.9.1 |
-| scikit-misc / umap-learn | 0.5.2 / 0.5.3 |
-| Matplotlib | 3.9.2 |
-| R / mclust | 4.4.1 / 6.1.2 |
-| rpy2 | 3.4.1 |
+To reproduce a five-seed sweep on any dataset, loop `--seed` over `2021 2022 2023 2024 2025` with `main.py` and evaluate each output with `cal_metrics.py`.
 
-The direct Python dependency versions are also listed in
-[`requirements-tested.txt`](../requirements-tested.txt). See the repository
-[README](../README.md#installation) for installation and R setup.
+## Automated Invariance Verification
 
-## Scope and running the examples
+```bash
+pytest tests -v
+```
 
-These checks establish that the released workflows execute on the stated
-inputs and environment. One run per dataset does not establish seed stability,
-statistical significance or identical results on other hardware/library
-versions. The synthetic CPU tests remain useful installation checks and are
-separate from these complete biological-data runs.
-
-Provide your own paired input files following the
-[data layout](../examples/README.md#input-layout), then run a notebook from top
-to bottom. The public notebooks are cleared of execution outputs. Experimental
-data, trained weights and executed notebooks are not distributed with this
-repository.
+Verifies dense and sparse spot-permutation equivariance (empirically $\le 4.8 \times 10^{-7}$ across all five benchmark graphs), two-copy graph-duplication scale invariance of representations and $\mathcal{L}_{\mathrm{edge}}$, dense-vs-sparse forward equivalence, clean notebook syntax, and end-to-end CLI/metric execution.
